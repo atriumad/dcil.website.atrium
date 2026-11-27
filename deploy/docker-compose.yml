@@ -1,0 +1,18 @@
+# Don Chuy's website (moved from Vercel on 27 Nov 2026), served at www.donchuysmex.com (apex redirects to www).
+# dcilweb: Next.js site, reached by Caddy as dcilweb:3000 on deploy_default. Forms email through Resend (keys in .env).
+# Never name a service app or db here: deploy_default is shared with Atrium.
+name: donchuys
+services:
+  dcilweb:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: https://www.donchuysmex.com
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      - deploy_default
+networks:
+  deploy_default:
+    external: true
