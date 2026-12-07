@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { Button, Input } from "@/components/dc";
 import { cateringPackages } from "@/data/catering";
 import { eventRequestSchema, type EventRequestType } from "@/lib/schemas";
+import { submitEventRequest } from "./actions";
 
 const tabs: { value: EventRequestType; label: string; hint: string }[] = [
   { value: "dine-in-party", label: "Dine-In Party", hint: "Book a private space at O'Fallon for your group." },
@@ -21,14 +22,17 @@ const empty = {
   fulfillment: "",
   package: "",
   notes: "",
+  website: "",
 };
 
-/** Two O'Fallon request forms behind tabs. No backend endpoint yet: validates and confirms locally, like the contact form. */
+/** Two O'Fallon request forms behind tabs. Validates in the browser, then sends through the submitEventRequest server action (Resend). */
 export function RequestForms() {
   const [type, setType] = useState<EventRequestType>("dine-in-party");
   const [values, setValues] = useState(empty);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState<EventRequestType | null>(null);
+  const [formError, setFormError] = useState("");
+  const [pending, startTransition] = useTransition();
 
   const set = (key: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -36,18 +40,20 @@ export function RequestForms() {
   const switchTab = (next: EventRequestType) => {
     setType(next);
     setErrors({});
+    setFormError("");
     setSent(null);
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const isCatering = type === "catering";
-    const result = eventRequestSchema.safeParse({
+    const payload = {
       type,
       ...values,
       fulfillment: isCatering ? values.fulfillment || undefined : undefined,
       package: isCatering ? values.package || undefined : undefined,
-    });
+    };
+    const result = eventRequestSchema.safeParse(payload);
     if (!result.success) {
       const fieldErrors: Record<string, string> = {};
       for (const issue of result.error.issues) fieldErrors[String(issue.path[0])] ??= issue.message;
@@ -55,9 +61,17 @@ export function RequestForms() {
       return;
     }
     setErrors({});
-    // TODO: no endpoint yet. Recipient inbox for O'Fallon requests still to be confirmed.
-    setSent(type);
-    setValues(empty);
+    setFormError("");
+    startTransition(async () => {
+      const res = await submitEventRequest(payload);
+      if (res.status === "sent") {
+        setSent(type);
+        setValues(empty);
+      } else {
+        setErrors(res.fieldErrors ?? {});
+        setFormError(res.message);
+      }
+    });
   };
 
   const active = tabs.find((t) => t.value === type)!;
@@ -92,6 +106,13 @@ export function RequestForms() {
         ) : (
           <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-[var(--space-4)]">
             <p className="sg-body sg-on-dark">{active.hint}</p>
+            {/* Honeypot: hidden from people and assistive tech, bots fill it. */}
+            <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}>
+              <label>
+                Website
+                <input type="text" name="website" tabIndex={-1} autoComplete="off" value={values.website} onChange={set("website")} />
+              </label>
+            </div>
             <div className="grid gap-[var(--space-4)] sm:grid-cols-2">
               <Input label="First name" required value={values.firstName} onChange={set("firstName")} error={errors.firstName} />
               <Input label="Last name" required value={values.lastName} onChange={set("lastName")} error={errors.lastName} />
@@ -139,8 +160,13 @@ export function RequestForms() {
               </label>
               <textarea id="req-notes" className="dc-input dc-textarea" rows={4} value={values.notes} onChange={set("notes")} />
             </div>
-            <Button type="submit" size="lg" icon="arrow-right" className="self-start">
-              {type === "catering" ? "Request catering" : "Request a party"}
+            {formError ? (
+              <p className="dc-field-hint" role="alert">
+                {formError}
+              </p>
+            ) : null}
+            <Button type="submit" size="lg" icon="arrow-right" className="self-start" disabled={pending}>
+              {pending ? "Sending..." : type === "catering" ? "Request catering" : "Request a party"}
             </Button>
           </form>
         )}

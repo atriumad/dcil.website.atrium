@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import { Button, Input } from "@/components/dc";
 import { locations } from "@/data/locations";
 import { inquirySchema, type InquiryType } from "@/lib/schemas";
+import { submitInquiry } from "./actions";
 
 const types: { value: Exclude<InquiryType, "notify-ofallon">; label: string }[] = [
   { value: "general", label: "General question" },
@@ -31,9 +32,12 @@ export function ContactInquiryForm({ initialType }: { initialType?: string }) {
     eventDate: "",
     guestCount: "",
     message: "",
+    website: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [pending, startTransition] = useTransition();
 
   const type = pickedType ?? (isType(urlType) ? urlType : isType(initialType ?? null) ? (initialType as (typeof types)[number]["value"]) : "general");
 
@@ -43,7 +47,7 @@ export function ContactInquiryForm({ initialType }: { initialType?: string }) {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = inquirySchema.safeParse({
+    const payload = {
       type,
       firstName: values.firstName,
       lastName: values.lastName,
@@ -53,16 +57,25 @@ export function ContactInquiryForm({ initialType }: { initialType?: string }) {
       location: values.location || undefined,
       eventDate: withEventFields ? values.eventDate || undefined : undefined,
       guestCount: withEventFields ? values.guestCount || undefined : undefined,
-    });
+    };
+    const result = inquirySchema.safeParse(payload);
     if (!result.success) {
       const fieldErrors: Record<string, string> = {};
-      for (const issue of result.error.issues) fieldErrors[String(issue.path[0])] = issue.message;
+      for (const issue of result.error.issues) fieldErrors[String(issue.path[0])] ??= issue.message;
       setErrors(fieldErrors);
       return;
     }
     setErrors({});
-    // No backend endpoint exists yet — this only validates and confirms locally. Recipient inbox still to be confirmed.
-    setSent(true);
+    setFormError("");
+    startTransition(async () => {
+      const res = await submitInquiry({ ...payload, website: values.website });
+      if (res.status === "sent") {
+        setSent(true);
+      } else {
+        setErrors(res.fieldErrors ?? {});
+        setFormError(res.message);
+      }
+    });
   };
 
   if (sent) {
@@ -76,6 +89,13 @@ export function ContactInquiryForm({ initialType }: { initialType?: string }) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-[var(--space-4)]">
+      {/* Honeypot: hidden from people and assistive tech, bots fill it. */}
+      <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}>
+        <label>
+          Website
+          <input type="text" name="website" tabIndex={-1} autoComplete="off" value={values.website} onChange={set("website")} />
+        </label>
+      </div>
       <div className="grid gap-[var(--space-4)] sm:grid-cols-2">
         <Input label="First name" required value={values.firstName} onChange={set("firstName")} error={errors.firstName} />
         <Input label="Last name" required value={values.lastName} onChange={set("lastName")} error={errors.lastName} />
@@ -134,8 +154,13 @@ export function ContactInquiryForm({ initialType }: { initialType?: string }) {
         />
         {errors.message ? <p className="dc-field-hint">{errors.message}</p> : null}
       </div>
-      <Button type="submit" size="lg" icon="arrow-right" className="self-start">
-        Submit
+      {formError ? (
+        <p className="dc-field-hint" role="alert">
+          {formError}
+        </p>
+      ) : null}
+      <Button type="submit" size="lg" icon="arrow-right" className="self-start" disabled={pending}>
+        {pending ? "Sending..." : "Submit"}
       </Button>
     </form>
   );
