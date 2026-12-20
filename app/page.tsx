@@ -9,6 +9,7 @@ import {
 } from "@/data/featured-dishes";
 import { locations, orderHref } from "@/data/locations";
 import { siteContent } from "@/data/site";
+import { buildOrganizationJsonLd } from "@/lib/seo";
 import { SiteFooter, SiteHeader } from "@/components/site/site-chrome";
 import {
   InkButton,
@@ -91,6 +92,11 @@ function DishTile({
 export default function Home() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(buildOrganizationJsonLd(locations)) }}
+      />
+
       <SiteHeader overlay />
 
       <main className="sg">
